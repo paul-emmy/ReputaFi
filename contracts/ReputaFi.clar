@@ -197,3 +197,93 @@
     })
   )
 )
+
+;; Calculate content quality score based on voting patterns
+(define-read-only (calculate-content-quality (content-id uint))
+  (let (
+      (content-data (unwrap! (map-get? content content-id) u0))
+      (total-votes (get total-votes content-data))
+      (positive-votes (get positive-votes content-data))
+    )
+    (if (> total-votes u0)
+      (/ (* positive-votes u1000) total-votes) ;; Quality score out of 1000
+      u0
+    )
+  )
+)
+
+;; Compute comprehensive trust score combining multiple factors
+(define-read-only (calculate-trust-score (user principal))
+  (let (
+      (user-data (unwrap! (map-get? users user) u0))
+      (reputation (get reputation-score user-data))
+      (stake-amount (get stake-amount user-data))
+      (content-count (get total-content user-data))
+    )
+    (+ (/ reputation u10) ;; Reputation component (/ stake-amount u100000)
+      ;; Stake component (* content-count u5) ;; Content activity bonus
+    )
+  )
+)
+
+;; INTERNAL UTILITY FUNCTIONS
+
+;; Update user reputation with historical tracking
+(define-private (update-reputation
+    (user principal)
+    (score-change int)
+    (reason (string-ascii 50))
+  )
+  (let (
+      (current-user (default-to {
+        reputation-score: u0,
+        total-content: u0,
+        total-earnings: u0,
+        stake-amount: u0,
+        last-action-block: u0,
+        verified: false,
+        join-block: stacks-block-height,
+      }
+        (map-get? users user)
+      ))
+      (current-score (get reputation-score current-user))
+      (new-score (if (< score-change 0)
+        (if (>= current-score (to-uint (- 0 score-change)))
+          (- current-score (to-uint (- 0 score-change)))
+          u0
+        )
+        (+ current-score (to-uint score-change))
+      ))
+    )
+    ;; Update user profile
+    (map-set users user
+      (merge current-user {
+        reputation-score: new-score,
+        last-action-block: stacks-block-height,
+      })
+    )
+    ;; Record reputation change history
+    (map-set reputation-history {
+      user: user,
+      block: stacks-block-height,
+    } {
+      old-score: current-score,
+      new-score: new-score,
+      reason: reason,
+    })
+    (ok new-score)
+  )
+)
+
+;; Calculate voting influence based on reputation and stake
+(define-private (calculate-voting-weight (voter principal))
+  (let (
+      (user-data (unwrap! (map-get? users voter) u1))
+      (reputation (get reputation-score user-data))
+      (stake-amount (get stake-amount user-data))
+    )
+    (+ u1 ;; Base voting weight (/ reputation u100) ;; Reputation bonus
+      (/ stake-amount u1000000) ;; Stake bonus
+    )
+  )
+)
